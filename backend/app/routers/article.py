@@ -89,6 +89,45 @@ def import_article_content(data: ArticleImportRequest):
         raise BizException(400400, str(exc)) from exc
 
 
+class ArticleFetchOnlyRequest(BaseModel):
+    url: str
+    platform: str
+
+
+class ArticleImportOnlyRequest(BaseModel):
+    url: str = ""
+    platform: str = "generic_web"
+    title: str = ""
+    content_text: str
+    author_name: str = ""
+
+
+@router.post("/articles/fetch")
+def fetch_article(data: ArticleFetchOnlyRequest):
+    try:
+        return R.success(
+            ArticleService().fetch_only_from_url(url=data.url, platform=data.platform)
+        )
+    except (ArticleFetchError, ValueError) as exc:
+        raise BizException(400400, str(exc)) from exc
+
+
+@router.post("/articles/import")
+def import_article(data: ArticleImportOnlyRequest):
+    try:
+        return R.success(
+            ArticleService().import_only_content(
+                url=data.url,
+                platform=data.platform,
+                title=data.title,
+                content_text=data.content_text,
+                author_name=data.author_name,
+            )
+        )
+    except (ArticleFetchError, ValueError) as exc:
+        raise BizException(400400, str(exc)) from exc
+
+
 @router.get("/articles/search")
 def search_articles(platform: str, keyword: str, limit: int = 20):
     try:

@@ -241,9 +241,27 @@ def test_fetch_all_runs_platform_fetchers_concurrently(monkeypatch):
     assert [item["platform"] for item in payload["platforms"]] == ["bilibili", "youtube"]
 
 
-def test_fetch_hot_videos_rejects_unknown_platform():
-    with pytest.raises(ValueError, match="不支持的热点平台"):
-        fetch_hot_videos(platform="instagram", limit=3)
+def test_fetch_hot_videos_unknown_platform_falls_back_to_newsnow(monkeypatch):
+    # 未知平台不再直接拒绝，而是走 newsnow 兜底（支持自定义平台 ID）
+    calls = []
+
+    def fake_make_newsnow_fetcher(platform_id):
+        def _fetcher(limit):
+            calls.append((platform_id, limit))
+            return PlatformHotVideoResult(
+                platform=platform_id, status="ok", message="", items=[]
+            )
+
+        return _fetcher
+
+    monkeypatch.setattr(hot_videos, "_make_newsnow_fetcher", fake_make_newsnow_fetcher)
+
+    results = fetch_hot_videos(platform="instagram", limit=3)
+
+    assert calls == [("instagram", 3)]
+    assert len(results) == 1
+    assert results[0].platform == "instagram"
+    assert results[0].status == "ok"
 
 
 def test_cache_returns_first_payload_inside_ttl(monkeypatch):

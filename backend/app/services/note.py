@@ -431,7 +431,7 @@ class NoteGenerator:
         provider = ProviderService.get_provider_by_id(provider_id)
         if not provider:
             logger.error(f"[get_gpt] 未找到模型供应商: provider_id={provider_id}")
-            raise ProviderError(code=ProviderErrorEnum.NOT_FOUND,message=ProviderErrorEnum.NOT_FOUND.message)
+            raise ProviderError(code=ProviderErrorEnum.NOT_FOUND.code, message=ProviderErrorEnum.NOT_FOUND.message)
         logger.info(f"创建 GPT 实例 {provider_id}")
         config = ModelConfig(
             api_key=provider["api_key"],
@@ -451,7 +451,6 @@ class NoteGenerator:
         """
         downloader_cls = SUPPORT_PLATFORM_MAP.get(platform)
         logger.debug(f"实例化下载器 -  {platform}")
-        instance = None
         if not downloader_cls:
             # 兜底：查用户在「下载配置」里登记的自定义平台
             from app.services import custom_platform_manager
@@ -463,14 +462,10 @@ class NoteGenerator:
             logger.error(f"不支持的平台：{platform}")
             raise NoteError(code=NoteErrorEnum.PLATFORM_NOT_SUPPORTED.code,
                             message=NoteErrorEnum.PLATFORM_NOT_SUPPORTED.message)
-        try:
-            instance = downloader_cls
-        except Exception as e:
-            logger.error(f"实例化下载器失败：{e}")
 
-
-        logger.info(f"使用下载器：{downloader_cls.__class__}")
-        return instance
+        # 每次新建实例：__init__ 里会重新读 Cookie，保证运行中更新的 Cookie 立即生效
+        logger.info(f"使用下载器：{downloader_cls.__name__}")
+        return downloader_cls()
 
     def _gate(self, task_id: Optional[str], current_status: TaskStatus) -> None:
         """步骤之间的暂停门：若任务被暂停，则停在当前步骤等待，直到被恢复。

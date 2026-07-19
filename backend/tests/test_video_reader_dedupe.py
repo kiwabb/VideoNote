@@ -67,27 +67,49 @@ def _install_stubs():
     path_helper_mod.get_app_dir = _get_app_dir
     ffmpeg_mod.probe = lambda *_args, **_kwargs: {"format": {"duration": "0"}}
 
-    sys.modules.setdefault("app", app_mod)
-    sys.modules.setdefault("app.utils", utils_pkg)
-    sys.modules["PIL"] = pil_mod
-    sys.modules["PIL.Image"] = pil_image_mod
-    sys.modules["PIL.ImageDraw"] = pil_draw_mod
-    sys.modules["PIL.ImageFont"] = pil_font_mod
-    sys.modules["ffmpeg"] = ffmpeg_mod
-    sys.modules["app.utils.logger"] = logger_mod
-    sys.modules["app.utils.path_helper"] = path_helper_mod
+    stubs = {
+        "app": app_mod,
+        "app.utils": utils_pkg,
+        "PIL": pil_mod,
+        "PIL.Image": pil_image_mod,
+        "PIL.ImageDraw": pil_draw_mod,
+        "PIL.ImageFont": pil_font_mod,
+        "ffmpeg": ffmpeg_mod,
+        "app.utils.logger": logger_mod,
+        "app.utils.path_helper": path_helper_mod,
+    }
+    # 记录被替换的真实模块，加载完必须还原——否则同进程里后续测试
+    # import 到的是这些残缺 stub，会出现莫名其妙的 ImportError
+    saved = {name: sys.modules.get(name) for name in stubs}
+    for name, mod in stubs.items():
+        if name in ("app", "app.utils"):
+            sys.modules.setdefault(name, mod)
+        else:
+            sys.modules[name] = mod
+    return saved
+
+
+def _restore_modules(saved):
+    for name, mod in saved.items():
+        if mod is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = mod
 
 
 def _load_video_reader_module():
-    _install_stubs()
-    root = pathlib.Path(__file__).resolve().parents[1]
-    module_path = root / "app" / "utils" / "video_reader.py"
-    spec = importlib.util.spec_from_file_location("video_reader", module_path)
-    if spec is None or spec.loader is None:
-        raise ImportError("video_reader module spec not found")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    saved = _install_stubs()
+    try:
+        root = pathlib.Path(__file__).resolve().parents[1]
+        module_path = root / "app" / "utils" / "video_reader.py"
+        spec = importlib.util.spec_from_file_location("video_reader", module_path)
+        if spec is None or spec.loader is None:
+            raise ImportError("video_reader module spec not found")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        _restore_modules(saved)
 
 
 video_reader_module = _load_video_reader_module()
