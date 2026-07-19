@@ -16,7 +16,8 @@ def cleanup_temp_files(data):
     logger.info(f"开始清理 video_id={video_id} 所有相关文件")
 
     for file in os.listdir(dir_path):
-        if file.startswith(video_id):
+        # 只删同名（含各扩展名）的文件；裸前缀匹配会把 video2.mp4 之类无关文件也删掉
+        if os.path.splitext(file)[0] == video_id or file.startswith(video_id + "."):
             full_path = os.path.join(dir_path, file)
             try:
                 os.remove(full_path)

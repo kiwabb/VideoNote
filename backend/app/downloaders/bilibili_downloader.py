@@ -46,7 +46,8 @@ class BilibiliDownloader(Downloader, ABC):
         video_url: str,
         output_dir: Union[str, None] = None,
         quality: DownloadQuality = "fast",
-        need_video:Optional[bool]=False
+        need_video:Optional[bool]=False,
+        skip_download: bool = False,
     ) -> AudioDownloadResult:
         if output_dir is None:
             output_dir = get_data_dir()
@@ -70,11 +71,14 @@ class BilibiliDownloader(Downloader, ABC):
             'noplaylist': True,
             'quiet': False,
         }
+        if skip_download:
+            # 已有字幕时只提取元信息，不下载音频
+            ydl_opts['skip_download'] = True
         if self._cookiefile:
             ydl_opts['cookiefile'] = self._cookiefile
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(video_url, download=True)
+            info = ydl.extract_info(video_url, download=not skip_download)
             video_id = info.get("id")
             title = info.get("title")
             duration = info.get("duration", 0)
@@ -257,6 +261,8 @@ class BilibiliDownloader(Downloader, ABC):
         import re
         try:
             segments = []
+            # 统一换行符：CRLF 的 SRT 会让 (\d+)\n 匹配不上，解析结果为空
+            srt_content = srt_content.replace('\r\n', '\n').replace('\r', '\n')
             # SRT 格式: 序号\n时间戳\n文本\n\n
             pattern = r'(\d+)\n(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})\n(.*?)(?=\n\n|\n\d+\n|$)'
             matches = re.findall(pattern, srt_content, re.DOTALL)

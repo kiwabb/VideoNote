@@ -258,11 +258,20 @@ const NoteForm = ({ onSubmitted }: { onSubmitted?: () => void } = {}) => {
   const onSubmit = async (values: NoteFormValues) => {
     // 防重复提交：请求在途时直接忽略后续点击
     if (submitting) return
+
+    // 模型可能已被删除/停用（如重试旧任务时）：必须在 setSubmitting 之前校验，
+    // 否则这里抛异常会让按钮永远卡在「正在生成…」
+    const model = modelList.find(m => m.model_name === values.model_name)
+    if (!model) {
+      toast.error('所选模型不可用，请重新选择模型')
+      return
+    }
+
     setSubmitting(true)
 
     const payload: NoteFormValues = {
       ...values,
-      provider_id: modelList.find(m => m.model_name === values.model_name)!.provider_id,
+      provider_id: model.provider_id,
       task_id: currentTaskId || '',
     }
 

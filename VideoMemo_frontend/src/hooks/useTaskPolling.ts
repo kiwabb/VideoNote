@@ -10,6 +10,8 @@ export const useTaskPolling = (interval = 3000) => {
   const removeTask = useTaskStore(state => state.removeTask)
 
   const tasksRef = useRef(tasks)
+  // 连续轮询失败计数：偶发的网络抖动/超时不能直接把任务标成 FAILED
+  const failureCountsRef = useRef<Record<string, number>>({})
 
   // 每次 tasks 更新，把最新的 tasks 同步进去
   useEffect(() => {
@@ -28,6 +30,7 @@ export const useTaskPolling = (interval = 3000) => {
       for (const task of pendingTasks) {
         try {
           const res = await get_task_status(task.id)
+          failureCountsRef.current[task.id] = 0
           const { status, paused, cache } = res
 
           if (status === 'SUCCESS' && status !== task.status) {
@@ -55,8 +58,15 @@ export const useTaskPolling = (interval = 3000) => {
             updateTaskContent(task.id, { status, paused: !!paused, cache })
           }
         } catch (e) {
-          console.error('❌ 任务轮询失败：', e)
-          updateTaskContent(task.id, { status: 'FAILED' })
+          // 单次失败只计数不判死：转写中一次慢响应就标 FAILED 会让任务永远停止轮询，
+          // 而后端其实还在正常跑。连续多次失败（任务已被删除/后端不可达）才标记失败。
+          const failures = (failureCountsRef.current[task.id] ?? 0) + 1
+          failureCountsRef.current[task.id] = failures
+          console.error(`❌ 任务轮询失败（连续第 ${failures} 次）：`, e)
+          if (failures >= 5) {
+            delete failureCountsRef.current[task.id]
+            updateTaskContent(task.id, { status: 'FAILED' })
+          }
         }
       }
     }, interval)

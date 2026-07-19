@@ -5,10 +5,20 @@ from urllib.parse import urlparse
 SUPPORTED_PLATFORMS = {
     "bilibili": r"(https?://)?(www\.)?bilibili\.com/video/[a-zA-Z0-9]+",
     "youtube": r"(https?://)?(www\.)?(youtube\.com/watch\?v=|youtu\.be/)[\w\-]+",
-    "douyin": "douyin",
-    "kuaishou": "kuaishou",
-    "xiaohongshu": "xiaohongshu",   # 子串匹配，小红书 explore/discovery 都能命中
 }
+
+# 按域名匹配（含子域），不能用「URL 里包含子串」判断——
+# 否则 https://attacker.com/?x=douyin 也会被放行
+PLATFORM_DOMAINS = {
+    "douyin": ("douyin.com", "iesdouyin.com"),
+    "kuaishou": ("kuaishou.com", "gifshow.com", "chenzhongtech.com"),
+    "xiaohongshu": ("xiaohongshu.com", "xhslink.com"),
+}
+
+
+def _host_matches(host: str, domains: tuple) -> bool:
+    host = (host or "").lower()
+    return any(host == d or host.endswith("." + d) for d in domains)
 
 
 def is_supported_video_url(url: str) -> bool:
@@ -21,13 +31,14 @@ def is_supported_video_url(url: str) -> bool:
     if parsed.netloc.endswith("xhslink.com"):
         return True
 
-    for name, pattern in SUPPORTED_PLATFORMS.items():
-        if pattern in ["douyin", "kuaishou", "xiaohongshu"]:
-            if pattern in url:
-                return True
-        else:
-            if re.match(pattern, url):
-                return True
+    for pattern in SUPPORTED_PLATFORMS.values():
+        if re.match(pattern, url):
+            return True
+
+    host = parsed.hostname or ""
+    for domains in PLATFORM_DOMAINS.values():
+        if _host_matches(host, domains):
+            return True
 
     # 兜底：检查用户自定义的平台
     try:

@@ -4,13 +4,13 @@ import type { Platform } from './types'
 export function detectPlatform(url: string | undefined | null): Platform | null {
   if (!url)
     return null
-  if (/bilibili\.com\/video\//.test(url))
+  if (/bilibili\.com\/video\//.test(url) || /^https?:\/\/b23\.tv\//.test(url))
     return 'bilibili'
   if (/(youtube\.com\/watch|youtu\.be\/)/.test(url))
     return 'youtube'
-  if (url.includes('douyin'))
+  if (/^https?:\/\/([\w-]+\.)*(douyin\.com|iesdouyin\.com)\//.test(url))
     return 'douyin'
-  if (url.includes('kuaishou'))
+  if (/^https?:\/\/([\w-]+\.)*(kuaishou\.com|gifshow\.com|chenzhongtech\.com)\//.test(url))
     return 'kuaishou'
   return null
 }

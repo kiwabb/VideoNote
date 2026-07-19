@@ -80,27 +80,34 @@ def _match_keywords(title: str, keywords: list[str], mode: str = "any") -> tuple
         if ex_lower in title_lower:
             return False, []
 
-    all_keywords = must_haves + normal
-    if not all_keywords:
+    if not must_haves and not normal:
         return False, []
 
-    matched: list[str] = []
-    for kw in all_keywords:
-        kw_lower = kw.lower()
+    def _kw_hit(kw: str) -> bool:
         # Try regex if wrapped in /slashes/
         if kw.startswith("/") and kw.endswith("/") and len(kw) > 2:
             try:
-                if re.search(kw[1:-1], title, re.IGNORECASE):
-                    matched.append(kw)
+                return re.search(kw[1:-1], title, re.IGNORECASE) is not None
             except re.error:
-                pass
-        elif kw_lower in title_lower:
-            matched.append(kw)
+                return False
+        return kw.lower() in title_lower
+
+    # must-have 与 any/all 模式无关：少一个直接不匹配
+    matched: list[str] = []
+    for kw in must_haves:
+        if not _kw_hit(kw):
+            return False, []
+        matched.append(kw)
+
+    normal_matched = [kw for kw in normal if _kw_hit(kw)]
+    matched.extend(normal_matched)
 
     if mode == "all":
-        return len(matched) == len(all_keywords), matched
-    # mode == "any"
-    return len(matched) > 0, matched
+        return len(normal_matched) == len(normal), matched
+    # mode == "any"：普通关键词命中任意一个即可；只配了 must-have 时全中即算命中
+    if not normal:
+        return True, matched
+    return len(normal_matched) > 0, matched
 
 
 class TrendSubscriptionService:

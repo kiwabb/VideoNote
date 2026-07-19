@@ -183,6 +183,15 @@ def _safe_filename(name: str, fallback: str = "note") -> str:
     return (cleaned[:80] or fallback)
 
 
+def _safe_upload_filename(filename: Optional[str]) -> str:
+    """上传文件名清洗：取 basename 防目录穿越，保留扩展名。"""
+    base = os.path.basename(filename or "")
+    stem, ext = os.path.splitext(base)
+    import re as _re
+    ext = _re.sub(r"[^A-Za-z0-9.]", "", ext)[:10]
+    return _safe_filename(stem, fallback=uuid.uuid4().hex) + ext
+
+
 def _normalize_versions(markdown_field, fallback_meta: Optional[dict] = None) -> list:
     """把 markdown 字段统一成版本数组形式。
     - str：包成一个 source='generated' 的版本（旧笔记自动迁移）
@@ -437,13 +446,15 @@ def delete_version(task_id: str, ver_id: str, background_tasks: BackgroundTasks)
 @router.post("/upload")
 async def upload(file: UploadFile = File(...)):
     os.makedirs(UPLOAD_DIR, exist_ok=True)
-    file_location = os.path.join(UPLOAD_DIR, file.filename)
+    # 客户端可控的 filename 必须清洗，否则 ../ 或绝对路径可写到 uploads 之外
+    safe_name = _safe_upload_filename(file.filename)
+    file_location = os.path.join(UPLOAD_DIR, safe_name)
 
     with open(file_location, "wb+") as f:
         f.write(await file.read())
 
     # 假设你静态目录挂载了 /uploads
-    return R.success({"url": f"/uploads/{file.filename}"})
+    return R.success({"url": f"/uploads/{safe_name}"})
 
 
 @router.post("/generate_note")
@@ -621,8 +632,36 @@ def task_control_endpoint(data: TaskControlRequest):
 from app.utils.cover_helper import pick_referer as _pick_referer
 
 
+def _is_public_http_url(url: str) -> bool:
+    """image_proxy 防 SSRF：只允许 http(s)，且解析出的 IP 不能是内网/环回/链路本地等地址。"""
+    import ipaddress
+    import socket
+
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https"):
+            return False
+        host = parsed.hostname
+        if not host:
+            return False
+        for info in socket.getaddrinfo(host, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if (
+                ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+            ):
+                return False
+        return True
+    except (socket.gaierror, ValueError, OSError):
+        return False
+
+
 @router.get("/image_proxy")
 async def image_proxy(request: Request, url: str):
+    from urllib.parse import urljoin
+
+    from starlette.concurrency import run_in_threadpool
+
     headers = {
         "User-Agent": request.headers.get(
             "User-Agent",
@@ -635,11 +674,25 @@ async def image_proxy(request: Request, url: str):
         headers["Referer"] = referer
 
     try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-            resp = await client.get(url, headers=headers)
+        # 手动跟随重定向：每一跳都要重新过 SSRF 校验，防止公网 URL 302 到内网地址
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            current_url = url
+            resp = None
+            for _ in range(5):
+                if not await run_in_threadpool(_is_public_http_url, current_url):
+                    raise HTTPException(status_code=400, detail="不允许代理该地址")
+                resp = await client.get(current_url, headers=headers)
+                location = resp.headers.get("Location")
+                if resp.status_code in (301, 302, 303, 307, 308) and location:
+                    current_url = urljoin(current_url, location)
+                    continue
+                break
 
-            if resp.status_code != 200:
-                raise HTTPException(status_code=resp.status_code, detail="图片获取失败")
+            if resp is None or resp.status_code != 200:
+                raise HTTPException(
+                    status_code=resp.status_code if resp is not None else 502,
+                    detail="图片获取失败",
+                )
 
             content_type = resp.headers.get("Content-Type", "image/jpeg")
             return StreamingResponse(
@@ -650,5 +703,7 @@ async def image_proxy(request: Request, url: str):
                     "Content-Type": content_type,
                 }
             )
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

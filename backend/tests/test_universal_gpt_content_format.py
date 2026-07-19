@@ -72,30 +72,52 @@ def _install_stubs():
 
     transcriber_model_mod.TranscriptSegment = _TranscriptSegment
 
-    sys.modules.setdefault("app", app_mod)
-    sys.modules.setdefault("app.gpt", gpt_pkg)
-    sys.modules.setdefault("app.models", models_pkg)
-    sys.modules["app.gpt.base"] = base_mod
-    sys.modules["app.gpt.prompt_builder"] = prompt_builder_mod
-    sys.modules["app.gpt.prompt"] = prompt_mod
-    sys.modules["app.gpt.utils"] = utils_mod
-    sys.modules["app.gpt.request_chunker"] = request_chunker_mod
-    sys.modules["app.models.gpt_model"] = gpt_model_mod
-    sys.modules["app.models.transcriber_model"] = transcriber_model_mod
+    stubs = {
+        "app": app_mod,
+        "app.gpt": gpt_pkg,
+        "app.models": models_pkg,
+        "app.gpt.base": base_mod,
+        "app.gpt.prompt_builder": prompt_builder_mod,
+        "app.gpt.prompt": prompt_mod,
+        "app.gpt.utils": utils_mod,
+        "app.gpt.request_chunker": request_chunker_mod,
+        "app.models.gpt_model": gpt_model_mod,
+        "app.models.transcriber_model": transcriber_model_mod,
+    }
+    # 记录被替换的真实模块，加载完必须还原——否则同进程里后续测试
+    # import 到的是这些残缺 stub（如缺 TranscriptResult），报奇怪的 ImportError
+    saved = {name: sys.modules.get(name) for name in stubs}
+    for name, mod in stubs.items():
+        if name in ("app", "app.gpt", "app.models"):
+            sys.modules.setdefault(name, mod)
+        else:
+            sys.modules[name] = mod
+    return saved
+
+
+def _restore_modules(saved):
+    for name, mod in saved.items():
+        if mod is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = mod
 
 
 def _load_universal_gpt_class():
-    _install_stubs()
-    root = pathlib.Path(__file__).resolve().parents[1]
-    module_path = root / "app" / "gpt" / "universal_gpt.py"
-    spec = importlib.util.spec_from_file_location(
-        "universal_gpt_content_format", module_path
-    )
-    if spec is None or spec.loader is None:
-        raise ImportError("universal_gpt module spec not found")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.UniversalGPT
+    saved = _install_stubs()
+    try:
+        root = pathlib.Path(__file__).resolve().parents[1]
+        module_path = root / "app" / "gpt" / "universal_gpt.py"
+        spec = importlib.util.spec_from_file_location(
+            "universal_gpt_content_format", module_path
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError("universal_gpt module spec not found")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.UniversalGPT
+    finally:
+        _restore_modules(saved)
 
 
 UniversalGPT = _load_universal_gpt_class()

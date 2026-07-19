@@ -42,9 +42,10 @@ def parse_generic_article_html(html: str, url: str) -> ArticleContent:
     for tag in soup(["nav", "header", "footer", "aside", "form"]):
         tag.decompose()
 
+    # 注意括号：or 比条件表达式绑定更紧，不加括号时页面缺 <title> 会把 og:title 也丢掉
     title = (
         _meta_content(soup, ("property", "og:title"), ("name", "twitter:title"))
-        or _clean_text(soup.title.get_text(" ")) if soup.title else ""
+        or (_clean_text(soup.title.get_text(" ")) if soup.title else "")
     )
     author = _meta_content(soup, ("name", "author"), ("property", "article:author"))
     published_at = _meta_content(

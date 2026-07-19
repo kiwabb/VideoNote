@@ -139,7 +139,10 @@ class WhisperTranscriber(Transcriber):
             # self.on_finish(file_path, result)
             return result
         except Exception as e:
+            # 不能吞掉异常返回 None：调用方会把真实原因（CUDA OOM、模型加载失败等）
+            # 误报成「转写结果为空」
             print(f"转写失败：{e}")
+            raise
 
 
     def on_finish(self,video_path:str,result: TranscriptResult)->None:

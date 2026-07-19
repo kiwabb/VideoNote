@@ -33,7 +33,7 @@ async def worker_complete(
     job_id: str = Form(...),
     file: UploadFile = File(...),
 ):
-    from app.routers.note import UPLOAD_DIR, run_note_task
+    from app.routers.note import UPLOAD_DIR, _safe_upload_filename, run_note_task
 
     external_download.mark_worker_seen()
     job = jobs.get_job(job_id)
@@ -41,10 +41,11 @@ async def worker_complete(
         return R.error(msg="下载任务不存在", code=404)
 
     os.makedirs(UPLOAD_DIR, exist_ok=True)
-    dest = os.path.join(UPLOAD_DIR, file.filename)
+    safe_name = _safe_upload_filename(file.filename)
+    dest = os.path.join(UPLOAD_DIR, safe_name)
     with open(dest, "wb+") as f:
         f.write(await file.read())
-    file_url = f"/uploads/{file.filename}"
+    file_url = f"/uploads/{safe_name}"
     jobs.complete_job(job_id, file_url)
 
     # 用原 task_id 跑本地管线（platform=local），把网页发起时的参数原样重放

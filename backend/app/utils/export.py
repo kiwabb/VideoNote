@@ -13,8 +13,16 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 DATA_DIR_NAME = os.getenv("DATA_DIR", "data")
 DATA_DIR = os.path.join(BASE_DIR, DATA_DIR_NAME)
 SAVE_PATH = os.path.join(DATA_DIR, "note_output")
-IMAGE_BASE_URL = os.getenv("IMAGE_BASE_URL")
-STATIC_BASE = os.path.join(BASE_DIR, IMAGE_BASE_URL)
+# 与 services/note.py 保持同一缺省值；这是 URL 路径，拼文件系统路径前要去掉开头的 /
+# （os.path.join 遇到绝对路径会直接丢弃 BASE_DIR）
+IMAGE_BASE_URL = os.getenv("IMAGE_BASE_URL", "/static/screenshots")
+STATIC_BASE = os.path.join(BASE_DIR, IMAGE_BASE_URL.lstrip("/\\"))
+
+
+def _safe_export_name(title: str) -> str:
+    """导出文件名兜底清洗：调用方一般已清洗过，这里再挡一层路径分隔符/穿越。"""
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n\t]', "", os.path.basename(title or "").strip())
+    return cleaned.strip(". ")[:80] or "note"
 
 
 class ExportUtils:
@@ -350,6 +358,7 @@ class ExportUtils:
         支持格式：pdf, html, word/docx, image/png
         """
         content = content.strip()
+        title = _safe_export_name(title)
 
         # 处理图片路径
         print("开始处理图片路径...")
